@@ -18,6 +18,11 @@
 (define-data-var stx-price uint u100)
 (define-data-var total-stx-pool uint u0)
 
+(define-constant COMMITMENT_BLOCKS u3)
+(define-constant ERR_COMMITMENT_REQUIRED (err u200))
+(define-constant ERR_COMMITMENT_NOT_READY (err u201))
+(define-constant ERR_COMMITMENT_EXPIRED (err u202))
+
 (define-map loans
   uint
   {
@@ -245,4 +250,104 @@
     )
     (/ max-loan-value (var-get stx-price))
   )
+)
+
+;; Flash Loan Protection System
+
+
+(define-map loan-commitments
+  principal
+  {
+    btc-amount: uint,
+    stx-amount: uint,
+    commitment-block: uint,
+    expires-at: uint
+  }
+)
+
+(define-map liquidation-commitments
+  { liquidator: principal, loan-id: uint }
+  {
+    commitment-block: uint,
+    expires-at: uint
+  }
+)
+
+(define-public (commit-to-loan (btc-amount uint) (stx-amount uint))
+  (let
+    (
+      (current-block stacks-block-height)
+      (expires-at (+ current-block (* COMMITMENT_BLOCKS u3)))
+    )
+    (asserts! (> btc-amount u0) ERR_INVALID_AMOUNT)
+    (asserts! (> stx-amount u0) ERR_INVALID_AMOUNT)
+    
+    (map-set loan-commitments tx-sender
+      {
+        btc-amount: btc-amount,
+        stx-amount: stx-amount,
+        commitment-block: current-block,
+        expires-at: expires-at
+      }
+    )
+    (ok true)
+  )
+)
+
+(define-public (commit-to-liquidation (loan-id uint))
+  (let
+    (
+      (current-block stacks-block-height)
+      (expires-at (+ current-block (* COMMITMENT_BLOCKS u3)))
+      (commitment-key { liquidator: tx-sender, loan-id: loan-id })
+    )
+    (asserts! (is-some (map-get? loans loan-id)) ERR_LOAN_NOT_FOUND)
+    
+    (map-set liquidation-commitments commitment-key
+      {
+        commitment-block: current-block,
+        expires-at: expires-at
+      }
+    )
+    (ok true)
+  )
+)
+
+(define-public (execute-committed-loan)
+  (let
+    (
+      (commitment (unwrap! (map-get? loan-commitments tx-sender) ERR_COMMITMENT_REQUIRED))
+      (current-block stacks-block-height)
+      (ready-block (+ (get commitment-block commitment) COMMITMENT_BLOCKS))
+    )
+    (asserts! (>= current-block ready-block) ERR_COMMITMENT_NOT_READY)
+    (asserts! (<= current-block (get expires-at commitment)) ERR_COMMITMENT_EXPIRED)
+    
+    (map-delete loan-commitments tx-sender)
+    (create-loan (get btc-amount commitment) (get stx-amount commitment))
+  )
+)
+
+(define-public (execute-committed-liquidation (loan-id uint))
+  (let
+    (
+      (commitment-key { liquidator: tx-sender, loan-id: loan-id })
+      (commitment (unwrap! (map-get? liquidation-commitments commitment-key) ERR_COMMITMENT_REQUIRED))
+      (current-block stacks-block-height)
+      (ready-block (+ (get commitment-block commitment) COMMITMENT_BLOCKS))
+    )
+    (asserts! (>= current-block ready-block) ERR_COMMITMENT_NOT_READY)
+    (asserts! (<= current-block (get expires-at commitment)) ERR_COMMITMENT_EXPIRED)
+    
+    (map-delete liquidation-commitments commitment-key)
+    (liquidate-loan loan-id)
+  )
+)
+
+(define-read-only (get-loan-commitment (user principal))
+  (map-get? loan-commitments user)
+)
+
+(define-read-only (get-liquidation-commitment (liquidator principal) (loan-id uint))
+  (map-get? liquidation-commitments { liquidator: liquidator, loan-id: loan-id })
 )
