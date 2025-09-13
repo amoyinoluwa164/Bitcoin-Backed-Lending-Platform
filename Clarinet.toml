@@ -1,0 +1,33 @@
+[project]
+name = 'Bitcoin-Backed-Lending-Platform'
+description = ''
+authors = []
+telemetry = true
+cache_dir = '.\.cache'
+requirements = []
+[contracts.Bitcoin-Backed-Lending-Platform]
+path = 'contracts/Bitcoin-Backed-Lending-Platform.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.loan-analytics]
+path = 'contracts/loan-analytics.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.price-oracle-guard]
+path = 'contracts/price-oracle-guard.clar'
+clarity_version = 3
+epoch = 3.1
+[repl.analysis]
+passes = ['check_checker']
+
+[repl.analysis.check_checker]
+strict = false
+trusted_sender = false
+trusted_caller = false
+callee_filter = false
+
+[repl.remote_data]
+enabled = false
+api_url = 'https://api.hiro.so'
